@@ -68,6 +68,16 @@
   .word-box.spy { background: var(--spy); color: #fff; }
   .info-row { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; }
   .chip { background: var(--card); border-radius: 99px; padding: 6px 12px; font-size: 13px; color: var(--hint); }
+  .times { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+  .times .level { padding: 12px 4px; font-size: 14px; }
+  .timer.low { color: var(--spy); }
+  .timer.paused { opacity: .45; }
+  .pause-btn {
+    border: none; border-radius: 99px; padding: 8px 18px; background: var(--card); color: var(--text);
+    font-family: inherit; font-size: 15px; cursor: pointer;
+  }
+  .times-up { color: var(--spy); font-weight: 800; font-size: 20px; display: none; }
+  .times-up.show { display: block; }
   .timer { direction: ltr; font-size: 56px; font-weight: 800; font-variant-numeric: tabular-nums; }
   .answer { display: none; }
   .answer.show { display: block; }
@@ -104,6 +114,11 @@
       <div class="levels" id="levels"></div>
     </div>
 
+    <div class="card">
+      <div class="label">⏱ زمان هر دور</div>
+      <div class="times" id="times"></div>
+    </div>
+
     <div class="grow"></div>
     <button class="btn" id="start-btn">شروع بازی</button>
   </section>
@@ -136,6 +151,8 @@
       <div class="player-no" id="starter"></div>
       <p class="sub">از هم سؤال بپرسید و جاسوس را پیدا کنید!</p>
       <div class="timer" id="timer">۰۰:۰۰</div>
+      <button class="pause-btn" id="pause-btn">⏸ توقف</button>
+      <div class="times-up" id="times-up">⏰ وقت تمام شد! حالا رأی بدهید جاسوس کیست.</div>
       <div class="info-row" id="info"></div>
       <div class="card answer" id="answer" style="width:100%"></div>
     </div>
@@ -161,8 +178,11 @@ const state = {
   players: saved.players || 5,
   spies: saved.spies || 1,
   level: saved.level || 1,
+  minutes: saved.minutes ?? 5,   // 0 = no countdown
 };
+const TIME_CHOICES = [0, 3, 5, 7, 10];
 let game = null, timerId = null;
+let timer = null;   // { remaining, paused } while a countdown runs
 
 // Crypto-strength random integer in [0, n)
 function randInt(n) {
@@ -202,7 +222,8 @@ function renderSetup() {
   document.querySelector('[data-step="players"][data-d="-1"]').disabled = state.players <= MIN_PLAYERS;
   document.querySelector('[data-step="spies"][data-d="1"]').disabled = state.spies >= state.players - 1;
   document.querySelector('[data-step="spies"][data-d="-1"]').disabled = state.spies <= 1;
-  document.querySelectorAll(".level").forEach(b => b.classList.toggle("selected", +b.dataset.level === state.level));
+  document.querySelectorAll("[data-level]").forEach(b => b.classList.toggle("selected", +b.dataset.level === state.level));
+  document.querySelectorAll("[data-min]").forEach(b => b.classList.toggle("selected", +b.dataset.min === state.minutes));
 }
 
 $("levels").innerHTML = Object.entries(LEVEL_NAMES)
@@ -212,8 +233,14 @@ document.querySelectorAll("[data-step]").forEach(b => b.addEventListener("click"
   state[b.dataset.step] += +b.dataset.d;
   haptic(); renderSetup();
 }));
-document.querySelectorAll(".level").forEach(b => b.addEventListener("click", () => {
+document.querySelectorAll("[data-level]").forEach(b => b.addEventListener("click", () => {
   state.level = +b.dataset.level; haptic(); renderSetup();
+}));
+
+$("times").innerHTML = TIME_CHOICES
+  .map(m => `<button class="level" data-min="${m}">${m ? fa(m) + " دقیقه" : "بدون"}</button>`).join("");
+document.querySelectorAll("[data-min]").forEach(b => b.addEventListener("click", () => {
+  state.minutes = +b.dataset.min; haptic(); renderSetup();
 }));
 
 // ---------- game ----------
@@ -263,20 +290,63 @@ function startPlay() {
   $("info").innerHTML =
     `<span class="chip">👥 ${fa(state.players)} بازیکن</span>` +
     `<span class="chip">🕵️ ${fa(state.spies)} جاسوس</span>` +
-    `<span class="chip">${LEVEL_NAMES[state.level]}</span>`;
-  const start = Date.now();
-  const tick = () => {
-    const s = Math.floor((Date.now() - start) / 1000);
-    $("timer").textContent = fa(String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0"));
-  };
-  tick(); timerId = setInterval(tick, 1000);
+    `<span class="chip">${LEVEL_NAMES[state.level]}</span>` +
+    (state.minutes ? `<span class="chip">⏱ ${fa(state.minutes)} دقیقه</span>` : "");
+  $("times-up").classList.remove("show");
+  $("timer").className = "timer";
+  $("timer").style.display = "";
+  const clock = s => fa(String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0"));
+
+  if (state.minutes) {
+    // Countdown
+    timer = { remaining: state.minutes * 60, paused: false };
+    $("pause-btn").style.display = "";
+    $("pause-btn").textContent = "⏸ توقف";
+    const draw = () => {
+      $("timer").textContent = clock(timer.remaining);
+      $("timer").classList.toggle("low", timer.remaining <= 30);
+      $("timer").classList.toggle("paused", timer.paused);
+    };
+    draw();
+    timerId = setInterval(() => {
+      if (timer.paused) return;
+      timer.remaining--;
+      draw();
+      if (timer.remaining <= 10 && timer.remaining > 0) haptic("light");
+      if (timer.remaining <= 0) timesUp();
+    }, 1000);
+  } else {
+    // No limit: just count up
+    timer = null;
+    $("pause-btn").style.display = "none";
+    const start = Date.now();
+    const tick = () => { $("timer").textContent = clock(Math.floor((Date.now() - start) / 1000)); };
+    tick(); timerId = setInterval(tick, 1000);
+  }
   show("play");
+}
+
+function timesUp() {
+  stopTimer();
+  $("pause-btn").style.display = "none";
+  $("times-up").classList.add("show");
+  try { tg.HapticFeedback.notificationOccurred("warning"); } catch (e) {}
+  try { navigator.vibrate && navigator.vibrate([300, 150, 300, 150, 600]); } catch (e) {}
+}
+
+function togglePause() {
+  if (!timer) return;
+  timer.paused = !timer.paused;
+  $("pause-btn").textContent = timer.paused ? "▶️ ادامه" : "⏸ توقف";
+  $("timer").classList.toggle("paused", timer.paused);
+  haptic();
 }
 
 function stopTimer() { if (timerId) clearInterval(timerId); timerId = null; }
 
 function revealAnswer() {
   stopTimer();
+  $("pause-btn").style.display = "none";
   const spies = [...game.spies].sort((a, b) => a - b).map(i => fa(i + 1)).join("، ");
   $("answer").innerHTML = `🔑 کلمه: <b>${game.word}</b><br>🕵️ جاسوس: بازیکن ${spies}`;
   $("answer").classList.add("show");
@@ -288,6 +358,7 @@ $("start-btn").addEventListener("click", startRound);
 $("show-btn").addEventListener("click", revealSecret);
 $("hide-btn").addEventListener("click", hideSecret);
 $("answer-btn").addEventListener("click", revealAnswer);
+$("pause-btn").addEventListener("click", togglePause);
 $("again-btn").addEventListener("click", startRound);
 $("settings-btn").addEventListener("click", () => { stopTimer(); renderSetup(); show("setup"); });
 
