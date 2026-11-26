@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>بازی جاسوس</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<link rel="preconnect" href="https://cdn.jsdelivr.net">
+<link href="https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css" rel="stylesheet">
+<script src="words.js"></script>
+<style>
+  :root {
+    --bg: var(--tg-theme-bg-color, #14161c);
+    --card: var(--tg-theme-secondary-bg-color, #1f232c);
+    --text: var(--tg-theme-text-color, #f2f3f5);
+    --hint: var(--tg-theme-hint-color, #8b93a3);
+    --accent: var(--tg-theme-button-color, #3d8bfd);
+    --accent-text: var(--tg-theme-button-text-color, #ffffff);
+    --spy: #e5484d;
+    --radius: 18px;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    font-family: Vazirmatn, Tahoma, sans-serif;
+    background: var(--bg); color: var(--text);
+    display: flex; flex-direction: column;
+    user-select: none; -webkit-user-select: none;
+  }
+  main { flex: 1; display: flex; flex-direction: column; padding: 20px 18px 24px; max-width: 480px; width: 100%; margin: 0 auto; }
+  .screen { display: none; flex: 1; flex-direction: column; gap: 16px; }
+  .screen.active { display: flex; }
+  h1 { font-size: 26px; margin: 4px 0 0; text-align: center; }
+  .sub { color: var(--hint); text-align: center; margin: 0; font-size: 14px; }
+  .card { background: var(--card); border-radius: var(--radius); padding: 16px; }
+  .label { font-size: 14px; color: var(--hint); margin-bottom: 10px; }
+  .stepper { display: flex; align-items: center; justify-content: space-between; }
+  .stepper output { font-size: 34px; font-weight: 800; min-width: 70px; text-align: center; }
+  .round-btn {
+    width: 52px; height: 52px; border-radius: 50%; border: none;
+    background: var(--bg); color: var(--text); font-size: 28px; font-family: inherit; cursor: pointer;
+  }
+  .round-btn:disabled { opacity: .3; }
+  .levels { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .level {
+    border: 2px solid transparent; background: var(--bg); color: var(--text);
+    border-radius: 14px; padding: 14px 8px; font-family: inherit; font-size: 16px; font-weight: 600; cursor: pointer;
+  }
+  .level.selected { border-color: var(--accent); }
+  .btn {
+    border: none; border-radius: var(--radius); padding: 18px; width: 100%;
+    background: var(--accent); color: var(--accent-text);
+    font-family: inherit; font-size: 19px; font-weight: 700; cursor: pointer;
+  }
+  .btn.secondary { background: var(--card); color: var(--text); font-weight: 600; font-size: 16px; padding: 15px; }
+  .grow { flex: 1; }
+  .center { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 14px; }
+  .big-emoji { font-size: 80px; line-height: 1; }
+  .player-no { font-size: 30px; font-weight: 800; }
+  .progress { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--hint); opacity: .35; }
+  .dot.done { opacity: 1; }
+  .dot.done { background: var(--accent); }
+  .word-box {
+    background: var(--card); border-radius: 24px; padding: 32px 20px; width: 100%;
+    font-size: 38px; font-weight: 800; word-break: break-word;
+  }
+  .word-box.spy { background: var(--spy); color: #fff; }
+  .info-row { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; }
+  .chip { background: var(--card); border-radius: 99px; padding: 6px 12px; font-size: 13px; color: var(--hint); }
+  .timer { direction: ltr; font-size: 56px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .answer { display: none; }
+  .answer.show { display: block; }
+</style>
+</head>
+<body>
+<main>
+
+  <!-- 1. Setup -->
+  <section class="screen active" id="setup">
+    <h1>🕵️ بازی جاسوس</h1>
+    <p class="sub">گوشی را دست‌به‌دست کنید و جاسوس را پیدا کنید</p>
+
+    <div class="card">
+      <div class="label">👥 تعداد بازیکن‌ها</div>
+      <div class="stepper">
+        <button class="round-btn" data-step="players" data-d="1">+</button>
+        <output id="players-out"></output>
+        <button class="round-btn" data-step="players" data-d="-1">−</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="label">🕵️ تعداد جاسوس‌ها</div>
+      <div class="stepper">
+        <button class="round-btn" data-step="spies" data-d="1">+</button>
+        <output id="spies-out"></output>
+        <button class="round-btn" data-step="spies" data-d="-1">−</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="label">📊 سطح سختی کلمه‌ها</div>
+      <div class="levels" id="levels"></div>
+    </div>
+
+    <div class="grow"></div>
+    <button class="btn" id="start-btn">شروع بازی</button>
+  </section>
+
+  <!-- 2. Pass the phone -->
+  <section class="screen" id="pass">
+    <div class="progress" id="progress"></div>
+    <div class="center">
+      <div class="big-emoji">📱</div>
+      <div class="player-no" id="pass-title"></div>
+      <p class="sub">گوشی را بگیر و مطمئن شو کسی صفحه را نمی‌بیند 🤫</p>
+    </div>
+    <button class="btn" id="show-btn">👁 دیدن کلمه</button>
+  </section>
+
+  <!-- 3. Secret -->
+  <section class="screen" id="secret">
+    <div class="center">
+      <div class="player-no" id="secret-title"></div>
+      <div class="word-box" id="word-box"></div>
+      <p class="sub" id="secret-hint"></p>
+    </div>
+    <button class="btn" id="hide-btn">🙈 پنهان کن و گوشی را بده</button>
+  </section>
+
+  <!-- 4. Play -->
+  <section class="screen" id="play">
+    <div class="center">
+      <div class="big-emoji">🎲</div>
+      <div class="player-no" id="starter"></div>
+      <p class="sub">از هم سؤال بپرسید و جاسوس را پیدا کنید!</p>
+      <div class="timer" id="timer">۰۰:۰۰</div>
+      <div class="info-row" id="info"></div>
+      <div class="card answer" id="answer" style="width:100%"></div>
+    </div>
+    <button class="btn" id="answer-btn">🔍 نمایش جواب</button>
+    <button class="btn secondary" id="again-btn">🔄 دور جدید (همین تنظیمات)</button>
+    <button class="btn secondary" id="settings-btn">⚙️ تنظیمات جدید</button>
+  </section>
+
+</main>
+
+<script>
+const tg = window.Telegram && window.Telegram.WebApp;
+if (tg) { tg.ready(); tg.expand(); }
+
+const MIN_PLAYERS = 3, MAX_PLAYERS = 30;
+const fa = n => String(n).replace(/\d/g, d => "۰۱۲۳۴۵۶۷۸۹"[d]);
+const $ = id => document.getElementById(id);
+const haptic = type => { try { tg.HapticFeedback.impactOccurred(type || "light"); } catch (e) {} };
+
+// Saved settings (kept between visits)
+const saved = JSON.parse(localStorage.getItem("spy-settings") || "{}");
+const state = {
+  players: saved.players || 5,
+  spies: saved.spies || 1,
+  level: saved.level || 1,
+};
+let game = null, timerId = null;
+
+// Crypto-strength random integer in [0, n)
+function randInt(n) {
+  const a = new Uint32Array(1);
+  crypto.getRandomValues(a);
+  return a[0] % n;
+}
+
+function pickWord(level) {
+  const words = WORDS[level];
+  const key = "spy-used-" + level;
+  let used = JSON.parse(localStorage.getItem(key) || "[]").filter(w => words.includes(w));
+  let choices = words.filter(w => !used.includes(w));
+  if (!choices.length) { used = []; choices = words.slice(); }
+  const word = choices[randInt(choices.length)];
+  used.push(word);
+  localStorage.setItem(key, JSON.stringify(used));
+  return word;
+}
+
+function pickSpies(players, count) {
+  const idx = [...Array(players).keys()];
+  for (let i = idx.length - 1; i > 0; i--) { const j = randInt(i + 1); [idx[i], idx[j]] = [idx[j], idx[i]]; }
+  return new Set(idx.slice(0, count));
+}
+
+function show(id) {
+  document.querySelectorAll(".screen").forEach(s => s.classList.toggle("active", s.id === id));
+}
+
+// ---------- setup ----------
+function renderSetup() {
+  state.spies = Math.min(state.spies, state.players - 1);
+  $("players-out").textContent = fa(state.players);
+  $("spies-out").textContent = fa(state.spies);
+  document.querySelector('[data-step="players"][data-d="1"]').disabled = state.players >= MAX_PLAYERS;
+  document.querySelector('[data-step="players"][data-d="-1"]').disabled = state.players <= MIN_PLAYERS;
+  document.querySelector('[data-step="spies"][data-d="1"]').disabled = state.spies >= state.players - 1;
+  document.querySelector('[data-step="spies"][data-d="-1"]').disabled = state.spies <= 1;
+  document.querySelectorAll(".level").forEach(b => b.classList.toggle("selected", +b.dataset.level === state.level));
+}
+
+$("levels").innerHTML = Object.entries(LEVEL_NAMES)
+  .map(([lvl, name]) => `<button class="level" data-level="${lvl}">${name}</button>`).join("");
+
+document.querySelectorAll("[data-step]").forEach(b => b.addEventListener("click", () => {
+  state[b.dataset.step] += +b.dataset.d;
+  haptic(); renderSetup();
+}));
+document.querySelectorAll(".level").forEach(b => b.addEventListener("click", () => {
+  state.level = +b.dataset.level; haptic(); renderSetup();
+}));
+
+// ---------- game ----------
+function startRound() {
+  localStorage.setItem("spy-settings", JSON.stringify(state));
+  game = {
+    word: pickWord(state.level),
+    spies: pickSpies(state.players, state.spies),
+    current: 0,
+  };
+  stopTimer();
+  $("answer").classList.remove("show");
+  $("answer-btn").style.display = "";
+  renderPass();
+  show("pass");
+}
+
+function renderPass() {
+  $("pass-title").textContent = `بازیکن ${fa(game.current + 1)} از ${fa(state.players)}`;
+  $("progress").innerHTML = Array.from({ length: state.players },
+    (_, i) => `<span class="dot ${i < game.current ? "done" : ""}"></span>`).join("");
+}
+
+function revealSecret() {
+  const isSpy = game.spies.has(game.current);
+  $("secret-title").textContent = `بازیکن ${fa(game.current + 1)}`;
+  const box = $("word-box");
+  box.classList.toggle("spy", isSpy);
+  box.textContent = isSpy ? "🕵️ تو جاسوسی!" : game.word;
+  $("secret-hint").textContent = isSpy
+    ? "سعی کن بفهمی کلمه چیست و لو نروی."
+    : "کلمه را به خاطر بسپار. جاسوس آن را نمی‌داند!";
+  haptic(isSpy ? "heavy" : "medium");
+  show("secret");
+}
+
+function hideSecret() {
+  $("word-box").textContent = "";
+  game.current++;
+  haptic();
+  if (game.current < state.players) { renderPass(); show("pass"); }
+  else startPlay();
+}
+
+function startPlay() {
+  $("starter").textContent = `بازیکن ${fa(randInt(state.players) + 1)} شروع می‌کند`;
+  $("info").innerHTML =
+    `<span class="chip">👥 ${fa(state.players)} بازیکن</span>` +
+    `<span class="chip">🕵️ ${fa(state.spies)} جاسوس</span>` +
+    `<span class="chip">${LEVEL_NAMES[state.level]}</span>`;
+  const start = Date.now();
+  const tick = () => {
+    const s = Math.floor((Date.now() - start) / 1000);
+    $("timer").textContent = fa(String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0"));
+  };
+  tick(); timerId = setInterval(tick, 1000);
+  show("play");
+}
+
+function stopTimer() { if (timerId) clearInterval(timerId); timerId = null; }
+
+function revealAnswer() {
+  stopTimer();
+  const spies = [...game.spies].sort((a, b) => a - b).map(i => fa(i + 1)).join("، ");
+  $("answer").innerHTML = `🔑 کلمه: <b>${game.word}</b><br>🕵️ جاسوس: بازیکن ${spies}`;
+  $("answer").classList.add("show");
+  $("answer-btn").style.display = "none";
+  try { tg.HapticFeedback.notificationOccurred("success"); } catch (e) {}
+}
+
+$("start-btn").addEventListener("click", startRound);
+$("show-btn").addEventListener("click", revealSecret);
+$("hide-btn").addEventListener("click", hideSecret);
+$("answer-btn").addEventListener("click", revealAnswer);
+$("again-btn").addEventListener("click", startRound);
+$("settings-btn").addEventListener("click", () => { stopTimer(); renderSetup(); show("setup"); });
+
+renderSetup();
+</script>
+</body>
+</html>
